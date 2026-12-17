@@ -10,7 +10,6 @@ from automation.scrapers.base import BaseScraper
 from automation.scrapers.normalizer import (
     normalize_experience,
     normalize_location,
-    normalize_salary,
 )
 
 
@@ -55,6 +54,7 @@ class _JobHTMLParser(HTMLParser):
     def handle_starttag(self, tag, attrs):
         node = _HTMLNode(tag, attrs)
         self.stack[-1].children.append(node)
+
         if tag not in self.VOID_TAGS:
             self.stack.append(node)
 
@@ -75,7 +75,9 @@ class GlassdoorIndiaScraper(BaseScraper):
     """Scrape publicly accessible Glassdoor India job listings."""
 
     SOURCE_ID = "glassdoor_in"
-    BASE_URL = "https://www.glassdoor.co.in/Job/india-jobs-SRCH_IL.0,5_IN115.htm"
+    BASE_URL = (
+        "https://www.glassdoor.co.in/Job/india-jobs-SRCH_IL.0,5_IN115.htm"
+    )
 
     def __init__(
         self,
@@ -91,9 +93,14 @@ class GlassdoorIndiaScraper(BaseScraper):
 
     def fetch(self, url: str) -> str:
         """Fetch a publicly accessible page with a normal HTTP request."""
+
         response = requests.get(
             url,
-            headers={"User-Agent": "Mozilla/5.0 (compatible; JobListingResearch/1.0)"},
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (compatible; JobListingResearch/1.0)"
+                )
+            },
             timeout=20,
         )
 
@@ -112,6 +119,7 @@ class GlassdoorIndiaScraper(BaseScraper):
             node.attrs.get("class", ""),
             node.attrs.get("itemprop", ""),
         ]
+
         return any(
             name.lower() in value.lower()
             for value in values
@@ -119,16 +127,21 @@ class GlassdoorIndiaScraper(BaseScraper):
         )
 
     @staticmethod
-    def _first_text(card: _HTMLNode, selectors: tuple) -> Optional[str]:
+    def _first_text(
+        card: _HTMLNode,
+        selectors: tuple,
+    ) -> Optional[str]:
         matches = card.find_all(
             lambda node: GlassdoorIndiaScraper._attribute_matches(
                 node, selectors
             )
         )
+
         for node in matches:
             value = node.text.strip()
             if value:
                 return value
+
         return None
 
     @staticmethod
@@ -136,18 +149,61 @@ class GlassdoorIndiaScraper(BaseScraper):
         links = card.find_all(
             lambda node: node.tag == "a" and node.attrs.get("href")
         )
+
         for link in links:
             href = link.attrs["href"].strip()
+
             if "/job-listing/" in href.lower() or "/job/" in href.lower():
                 if href.startswith("//"):
                     return "https:" + href
+
                 if href.startswith("/"):
                     return "https://www.glassdoor.co.in" + href
+
                 return href
+
         return None
+
+    @staticmethod
+    def _is_entry_level(
+        title: str,
+        experience: Optional[str],
+    ) -> bool:
+        text = f"{title} {experience or ''}".lower()
+
+        excluded = (
+            "senior",
+            "sr.",
+            "lead",
+            "principal",
+            "manager",
+            "director",
+            "head",
+            "experienced",
+        )
+
+        if any(word in text for word in excluded):
+            return False
+
+        entry_level = (
+            "fresher",
+            "entry level",
+            "entry-level",
+            "junior",
+            "graduate",
+            "trainee",
+            "intern",
+        )
+
+        return (
+            any(word in text for word in entry_level)
+            or "0 year" in text
+            or "0-1 year" in text
+        )
 
     def parse(self, content: str) -> List[Dict[str, Any]]:
         """Parse job cards from supplied HTML. Works with offline fixtures."""
+
         parser = _JobHTMLParser()
         parser.feed(content)
         root = parser.root
@@ -169,43 +225,63 @@ class GlassdoorIndiaScraper(BaseScraper):
             title = self._first_text(
                 card, ("job-title", "jobTitle", "title")
             )
+
             organization = self._first_text(
-                card, ("employer-name", "employerName", "company-name", "companyName")
+                card,
+                (
+                    "employer-name",
+                    "employerName",
+                    "company-name",
+                    "companyName",
+                ),
             )
+
             location = self._first_text(
                 card, ("location", "job-location", "jobLocation")
             )
+
             description = self._first_text(
                 card, ("job-description", "jobDescription", "description")
             )
+
             experience_text = self._first_text(
                 card, ("experience", "seniority", "job-experience")
             )
+
             salary_text = self._first_text(
                 card, ("salary", "salary-estimate", "salaryEstimate")
             )
+
             source_url = self._first_url(card)
 
             if not title or not organization:
                 continue
 
+            if not self._is_entry_level(title, experience_text):
+                continue
+
             if source_url and source_url in seen_urls:
                 continue
+
             if source_url:
                 seen_urls.add(source_url)
 
             experience_min = None
             experience_max = None
+
             if experience_text:
                 experience = normalize_experience(experience_text)
+
                 if experience:
                     experience_min, experience_max = experience
 
             normalized_location = (
                 normalize_location(location) if location else None
             )
+
             if isinstance(normalized_location, tuple):
                 normalized_location = normalized_location[0]
+
             elif isinstance(normalized_location, dict):
                 normalized_location = normalized_location.get(
                     "location", location
