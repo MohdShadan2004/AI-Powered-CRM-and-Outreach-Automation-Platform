@@ -1,0 +1,57 @@
+
+from pathlib import Path
+
+from automation.scrapers.sources.glassdoor_in import (
+    GlassdoorIndiaScraper,
+)
+
+
+FIXTURE_PATH = (
+    Path(__file__).parent
+    / "fixtures"
+    / "glassdoor_in_sample.html"
+)
+
+
+def test_glassdoor_parses_job_listings():
+    html = FIXTURE_PATH.read_text(encoding="utf-8")
+
+    scraper = GlassdoorIndiaScraper()
+    jobs = scraper.parse(html)
+
+    assert len(jobs) == 2
+
+    first_job = jobs[0]
+
+    assert first_job["organization_name"] == "ABC Technologies"
+    assert first_job["title"] == "Python Developer - Fresher"
+    assert "Entry-level Python developer" in first_job["description"]
+    assert first_job["experience_min"] == 0
+    assert first_job["experience_max"] == 0
+    assert first_job["salary_text"] == "₹3L - ₹5L per year"
+    assert "Noida" in str(first_job["location"])
+    assert first_job["source_url"].startswith(
+        "https://www.glassdoor.co.in/"
+    )
+    assert first_job["source_name"] == "glassdoor_in"
+
+
+def test_glassdoor_parses_second_job():
+    html = FIXTURE_PATH.read_text(encoding="utf-8")
+
+    scraper = GlassdoorIndiaScraper()
+    jobs = scraper.parse(html)
+
+    second_job = jobs[1]
+
+    assert second_job["organization_name"] == "XYZ Solutions"
+    assert second_job["title"] == "Junior Data Analyst"
+    assert second_job["experience_min"] == 0
+    assert second_job["experience_max"] == 1
+    assert second_job["source_name"] == "glassdoor_in"
+
+
+def test_glassdoor_handles_empty_html():
+    scraper = GlassdoorIndiaScraper()
+
+    assert scraper.parse("") == []
