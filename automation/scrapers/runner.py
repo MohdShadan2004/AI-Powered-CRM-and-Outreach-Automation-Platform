@@ -19,7 +19,7 @@ import threading
 from multiprocessing import Process, Semaphore
 
 from automation.scrapers import registry
-
+from automation.scrapers.sources import glassdoor_in  # noqa: F401
 logger = logging.getLogger(__name__)
 
 DEFAULT_MAX_CONCURRENCY = 2

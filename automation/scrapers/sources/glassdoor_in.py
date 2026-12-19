@@ -1,12 +1,16 @@
 
 """Glassdoor India public job-listing scraper."""
 
+import re
 from html.parser import HTMLParser
 from typing import Any, Dict, List, Optional
 
 import requests
 
-from automation.scrapers.base import BaseScraper
+from automation.scrapers.base import (
+    BaseScraper,
+    RateLimitedError,
+)
 from automation.scrapers.normalizer import (
     normalize_experience,
     normalize_location,
@@ -14,7 +18,7 @@ from automation.scrapers.normalizer import (
 
 
 class _HTMLNode:
-    """Small HTML node used to parse job cards without extra dependencies."""
+    """Lightweight HTML node."""
 
     def __init__(self, tag: str, attrs: dict):
         self.tag = tag
@@ -39,11 +43,12 @@ class _HTMLNode:
 
 
 class _JobHTMLParser(HTMLParser):
-    """Build a lightweight tree from an HTML document."""
+    """Build a lightweight HTML tree."""
 
     VOID_TAGS = {
-        "area", "base", "br", "col", "embed", "hr", "img",
-        "input", "link", "meta", "param", "source", "track", "wbr",
+        "area", "base", "br", "col", "embed", "hr",
+        "img", "input", "link", "meta", "param",
+        "source", "track", "wbr",
     }
 
     def __init__(self):
@@ -72,7 +77,7 @@ class _JobHTMLParser(HTMLParser):
 
 
 class GlassdoorIndiaScraper(BaseScraper):
-    """Scrape publicly accessible Glassdoor India job listings."""
+    """Scrape publicly accessible Glassdoor India listings."""
 
     SOURCE_ID = "glassdoor_in"
     BASE_URL = (
@@ -92,7 +97,9 @@ class GlassdoorIndiaScraper(BaseScraper):
         )
 
     def fetch(self, url: str) -> str:
-        """Fetch a publicly accessible page with a normal HTTP request."""
+        """Fetch a public page and handle rate limiting."""
+
+        self.is_rate_limited = False
 
         response = requests.get(
             url,
@@ -106,7 +113,9 @@ class GlassdoorIndiaScraper(BaseScraper):
 
         if response.status_code == 429:
             self.is_rate_limited = True
-            raise RuntimeError("Glassdoor rate limit reached (HTTP 429).")
+            raise RateLimitedError(
+                "Glassdoor rate limit reached (HTTP 429)."
+            )
 
         response.raise_for_status()
         return response.text
@@ -169,40 +178,50 @@ class GlassdoorIndiaScraper(BaseScraper):
         title: str,
         experience: Optional[str],
     ) -> bool:
-        text = f"{title} {experience or ''}".lower()
+        """Avoid false matches and reject experienced roles."""
 
-        excluded = (
-            "senior",
-            "sr.",
-            "lead",
-            "principal",
-            "manager",
-            "director",
-            "head",
-            "experienced",
+        title_text = title.lower().strip()
+
+        excluded_patterns = (
+            r"\bsenior\b",
+            r"\bsr\.?\b",
+            r"\blead\b",
+            r"\bprincipal\b",
+            r"\bmanager\b",
+            r"\bdirector\b",
+            r"\bhead\b",
+            r"\bexperienced\b",
         )
 
-        if any(word in text for word in excluded):
+        if any(
+            re.search(pattern, title_text)
+            for pattern in excluded_patterns
+        ):
             return False
 
-        entry_level = (
-            "fresher",
-            "entry level",
-            "entry-level",
-            "junior",
-            "graduate",
-            "trainee",
-            "intern",
+        experience_range = normalize_experience(experience)
+
+        if experience_range and experience_range[1] > 1:
+            return False
+
+        entry_pattern = (
+            r"\b(?:fresher|entry[\s-]+level|junior|graduate|"
+            r"trainee|intern(?:ship)?)\b"
         )
 
-        return (
-            any(word in text for word in entry_level)
-            or "0 year" in text
-            or "0-1 year" in text
+        title_is_entry_level = bool(
+            re.search(entry_pattern, title_text)
         )
+
+        experience_is_entry_level = (
+            experience_range is not None
+            and experience_range[1] <= 1
+        )
+
+        return title_is_entry_level or experience_is_entry_level
 
     def parse(self, content: str) -> List[Dict[str, Any]]:
-        """Parse job cards from supplied HTML. Works with offline fixtures."""
+        """Parse job cards into standardized dictionaries."""
 
         parser = _JobHTMLParser()
         parser.feed(content)
@@ -270,10 +289,10 @@ class GlassdoorIndiaScraper(BaseScraper):
             experience_max = None
 
             if experience_text:
-                experience = normalize_experience(experience_text)
+                experience_range = normalize_experience(experience_text)
 
-                if experience:
-                    experience_min, experience_max = experience
+                if experience_range:
+                    experience_min, experience_max = experience_range
 
             normalized_location = (
                 normalize_location(location) if location else None
@@ -281,7 +300,6 @@ class GlassdoorIndiaScraper(BaseScraper):
 
             if isinstance(normalized_location, tuple):
                 normalized_location = normalized_location[0]
-
             elif isinstance(normalized_location, dict):
                 normalized_location = normalized_location.get(
                     "location", location
@@ -302,7 +320,7 @@ class GlassdoorIndiaScraper(BaseScraper):
         return results
 
 
-# Register this scraper with the central registry.
+# Register scraper with the central registry.
 from automation.scrapers.registry import register_scraper
 
 register_scraper("glassdoor_in", GlassdoorIndiaScraper)

@@ -1,4 +1,8 @@
+from unittest.mock import Mock, patch
 
+import pytest
+
+from automation.scrapers.base import RateLimitedError
 from pathlib import Path
 
 from automation.scrapers.sources.glassdoor_in import (
@@ -109,3 +113,32 @@ def test_glassdoor_handles_missing_fields():
     assert jobs[0]["description"] == ""
     assert jobs[0]["experience_min"] is None
     assert jobs[0]["experience_max"] is None
+def test_glassdoor_handles_rate_limiting():
+    scraper = GlassdoorIndiaScraper()
+
+    mock_response = Mock()
+    mock_response.status_code = 429
+
+    with patch(
+        "automation.scrapers.sources.glassdoor_in.requests.get",
+        return_value=mock_response,
+    ):
+        with pytest.raises(RateLimitedError):
+            scraper.fetch("https://www.glassdoor.co.in/jobs")
+
+    assert scraper.is_rate_limited is True
+
+
+def test_glassdoor_experience_filtering():
+    scraper = GlassdoorIndiaScraper()
+
+    # Entry-level experience should be accepted.
+    assert scraper._is_entry_level("Python Developer", "0-1 years")
+    assert scraper._is_entry_level("Python Developer", "1 year")
+
+    # Experienced roles should be rejected.
+    assert not scraper._is_entry_level("Python Developer", "2-4 years")
+    assert not scraper._is_entry_level("Senior Developer", "0-1 years")
+
+    # Avoid false matches.
+    assert not scraper._is_entry_level("International Developer", None)
