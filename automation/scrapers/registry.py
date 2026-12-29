@@ -24,12 +24,18 @@ Enforcement rules:
   - A source that is non-healthy in the DB is rejected at resolution time.
   - Scraper classes that have not yet been implemented raise NotImplementedError.
 """
-
 import logging
 import os
-from typing import Dict, List, Optional, Tuple, Type
+from typing import TYPE_CHECKING, Dict, List, Optional, Tuple, Type
 
-import psycopg
+if TYPE_CHECKING:
+    from typing import TYPE_CHECKING
+
+
+if TYPE_CHECKING:
+    import psycopg
+
+from automation.scrapers.base import BaseScraper
 
 from automation.scrapers.base import BaseScraper
 
@@ -52,6 +58,7 @@ _SCRAPER_CLASS_MAP: Dict[str, Optional[Type[BaseScraper]]] = {
     "hackathons": None,    # BE-30
     "college_tpo": None,   # BE-31
     "startups": None,      # BE-32
+    "unstop_jobs": None,  # B77
 }
 
 
